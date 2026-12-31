@@ -2,7 +2,8 @@
 
 case "${1}" in
     install)
-        VERSION=$(curl https://pypi.org/pypi/pyOpenSSL/json | jq -r .info.version)
+        # the latest pyOpenSSL release when 35.0.0 shipped (2021-09-30)
+        VERSION=21.0.0
         git clone https://github.com/pyca/pyopenssl
         cd pyopenssl
         git checkout "$VERSION"

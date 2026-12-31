@@ -1,14 +1,16 @@
 name: Arm64 CI
 on:
-  push:
-    branches:
-      - main
-      - '*.*.x'
-    tags:
-      - '*.*'
-      - '*.*.*'
+  workflow_dispatch:
+    inputs:
+      test-filter:
+        description: pytest node ids / -k expression to run instead of the full suite
+        required: false
+        default: ''
 
 permissions: read-all
+
+env:
+  PIP_INDEX_URL: "https://:2021-09-30T01:26:46.989853Z@time-machines-pypi.sealsecurity.io/"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
@@ -16,40 +18,39 @@ concurrency:
 
 jobs:
   linux-arm64:
-    runs-on: [self-hosted, linux, ARM64]
-    container: ghcr.io/pyca/cryptography-runner-${{ matrix.IMAGE.IMAGE }}
+    # pyca's self-hosted ARM64 runners are not available on the fork, and the
+    # ghcr.io/pyca/cryptography-runner-ubuntu-focal:aarch64 image is gone: run
+    # the same tox step on GitHub's arm64 runner in the official ubuntu focal
+    # image of the release date (.github/bin/seal_distro_tests.sh).
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
         IMAGE:
-          - {IMAGE: "ubuntu-focal:aarch64", TOXENV: "py38"}
+          - {IMAGE: "ubuntu-focal:aarch64", DOCKER: "ubuntu:focal-20210921", TOXENV: "py38"}
     name: "${{ matrix.IMAGE.TOXENV }} on ${{ matrix.IMAGE.IMAGE }}"
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: "Delete workspace" # self-hosted runners need this, sigh
         run: find ! -name '.' ! -name '..' -delete
-      - uses: actions/checkout@v2.3.4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/cache@v2.1.6
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            src/rust/target/
-          key: ${{ runner.os }}-${{ matrix.IMAGE.IMAGE }}-cargo-2-${{ hashFiles('**/Cargo.lock') }}
-
-      - uses: actions/checkout@v2.3.4
+      - uses: actions/checkout@v4
         with:
           repository: "google/wycheproof"
           path: "wycheproof"
-      - run: 'tox -- --wycheproof-root="wycheproof"'
+          ref: "2196000605e45d91097147c9c71f26b72af58003"
+      - name: Tests
+        run: |
+          docker run --rm -v "$PWD":/io -w /io \
+            -e TOXENV -e PIP_INDEX_URL -e OPENSSL_armcap -e TOX_TESTENV_PASSENV \
+            -e TEST_FILTER="${{ inputs.test-filter }}" \
+            ${{ matrix.IMAGE.DOCKER }} bash /io/.github/bin/seal_distro_tests.sh
         env:
           TOXENV: ${{ matrix.IMAGE.TOXENV }}
-          RUSTUP_HOME: /root/.rustup
-          CARGO_TARGET_DIR: ${{ format('{0}/src/rust/target/', github.workspace) }}
-      - uses: ./.github/actions/upload-coverage
-        with:
-          name: "${{ matrix.IMAGE.TOXENV }} on ${{ matrix.IMAGE.IMAGE }}"
+          # focal's OpenSSL 1.1.1f NEON/crypto-extension Poly1305 code crashes the
+          # pytest workers on GitHub's arm64 (Neoverse) runners; use the portable C
+          # implementations (pyca's self-hosted ARM64 hosts did not need this).
+          OPENSSL_armcap: "0"
+          TOX_TESTENV_PASSENV: OPENSSL_armcap

@@ -2,8 +2,10 @@
 
 case "${1}" in
     install)
-        git clone --depth=1 https://github.com/certbot/certbot
+        # pinned to the last commit before the 35.0.0 release (2021-09-30)
+        git clone https://github.com/certbot/certbot
         cd certbot
+        git checkout cde3e1fa9774d508159812b96dc56b2f302d16e0
         git rev-parse HEAD
         tools/pip_install_editable.py ./acme[test]
         tools/pip_install_editable.py ./certbot[test]

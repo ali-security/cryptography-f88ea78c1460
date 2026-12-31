@@ -464,6 +464,12 @@ class TestOpenSSLMemoryLeaks(object):
             )
         )
 
+    @pytest.mark.skipif(
+        Binding().lib.CRYPTOGRAPHY_OPENSSL_300_OR_GREATER,
+        reason="seal: under OpenSSL 3.0.0 the interpreter's own libcrypto "
+        "(now the same 3.0.0 build) keeps digest/algorithm caches that the "
+        "allocation tracker reports as leaks",
+    )
     def test_create_certificate_with_extensions(self):
         assert_no_memory_leaks(
             textwrap.dedent(

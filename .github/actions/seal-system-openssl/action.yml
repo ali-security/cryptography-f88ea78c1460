@@ -1,0 +1,39 @@
+name: Build the ubuntu-20.04 system OpenSSL
+description: >
+  When cryptography 35.0.0 was released, `ubuntu-latest` was Ubuntu 20.04, and
+  the CI legs without a custom OpenSSL linked against its system OpenSSL
+  1.1.1f. Today's runners ship OpenSSL 3.0, which 35.0.0 predates. Build
+  1.1.1f with .github/workflows/build_openssl.sh and point CFLAGS/LDFLAGS at
+  it, the same way the custom-OpenSSL legs of the linux job do.
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set OpenSSL config vars
+      shell: bash
+      run: |
+        echo "CONFIG_FLAGS=shared no-ssl2 no-ssl3" >> $GITHUB_ENV
+        echo "OSSL_PATH=${{ github.workspace }}/osslcache/system-openssl-1.1.1f" >> $GITHUB_ENV
+    - name: Load OpenSSL cache
+      uses: actions/cache@v4
+      id: ossl-cache
+      with:
+        path: ${{ github.workspace }}/osslcache/system-openssl-1.1.1f
+        key: system-openssl-1.1.1f-${{ runner.os }}-${{ runner.arch }}-1
+    - name: Build OpenSSL 1.1.1f
+      if: steps.ossl-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: .github/workflows/build_openssl.sh
+      env:
+        TYPE: openssl
+        VERSION: 1.1.1f
+    - name: Set CFLAGS/LDFLAGS
+      shell: bash
+      run: |
+        # Ubuntu's libssl uses the system CA store as its default verify paths
+        # (pyOpenSSL's test_set_default_verify_paths relies on that)
+        rm -rf "${OSSL_PATH}/ssl/certs" "${OSSL_PATH}/ssl/cert.pem"
+        ln -s /etc/ssl/certs "${OSSL_PATH}/ssl/certs"
+        ln -s /etc/ssl/certs/ca-certificates.crt "${OSSL_PATH}/ssl/cert.pem"
+        echo "CFLAGS=${CFLAGS} -I${OSSL_PATH}/include" >> $GITHUB_ENV
+        echo "LDFLAGS=${LDFLAGS} -L${OSSL_PATH}/lib -L${OSSL_PATH}/lib64 -Wl,-rpath=${OSSL_PATH}/lib -Wl,-rpath=${OSSL_PATH}/lib64" >> $GITHUB_ENV
